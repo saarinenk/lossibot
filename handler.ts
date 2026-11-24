@@ -1,4 +1,5 @@
 import { Telegraf } from "telegraf";
+import { SSMClient, GetParameterCommand } from "@aws-sdk/client-ssm";
 import { botCommands } from "./botCommands";
 
 const getToken = async () => {
@@ -7,18 +8,15 @@ const getToken = async () => {
     return "test_token";
   }
   
-  // Only import AWS SDK if we need it
-  const AWS = await import('aws-sdk');
-  AWS.config.update({ region: "eu-north-1" });
-  const ssm = new AWS.SSM();
-  const tokenObj = await ssm
-    .getParameter({
+  const ssm = new SSMClient({});
+  const result = await ssm.send(
+    new GetParameterCommand({
       Name: "/lossibot/prod/token",
       WithDecryption: true,
     })
-    .promise();
+  );
   
-  return tokenObj?.Parameter?.Value ?? "";
+  return result?.Parameter?.Value ?? "";
 };
 
 export const webhook = async (event: any) => {

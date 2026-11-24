@@ -4,7 +4,7 @@ Description: SAM template for lossibot Telegram bot
 
 Globals:
   Function:
-    Runtime: nodejs20.x
+    Runtime: nodejs22.x
     Timeout: 30
     MemorySize: 128
     Environment:
@@ -23,8 +23,16 @@ Resources:
 
   WebhookFunction:
     Type: AWS::Serverless::Function
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        Minify: false
+        Target: "es2022"
+        Sourcemap: true
+        EntryPoints:
+          - handler.ts
     Properties:
-      CodeUri: dist
+      CodeUri: .
       Handler: handler.webhook
       Policies:
         - SSMParameterReadPolicy:
@@ -46,8 +54,16 @@ Resources:
 
   SetWebhookFunction:
     Type: AWS::Serverless::Function
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        Minify: false
+        Target: "es2022"
+        Sourcemap: true
+        EntryPoints:
+          - handler.ts
     Properties:
-      CodeUri: dist
+      CodeUri: .
       Handler: handler.setWebhook
       Policies:
         - SSMParameterReadPolicy:
