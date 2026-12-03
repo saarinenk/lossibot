@@ -33,11 +33,42 @@ interface Ferry {
 
 type Location = "Vartsala" | "mainland";
 
+const VARTSALA_PAGE_URL =
+  "https://www.finferries.fi/lauttaliikenne/lauttapaikat-ja-aikataulut/vartsala.html";
+
+// Last known timetable URL, used if the lookup below fails.
+const FALLBACK_TIMETABLE_URL =
+  "https://www.finferries.fi/koodiviidakko/aikataulu/vartsala-1.10.2025-alkaen.html";
+
+// The Vartsala page lists its timetable link(s) in a data attribute, e.g.
+// data-timetable-url="https://.../vartsala-1.10.2025-alkaen.html, "
+// Some ferries list several (weekday/weekend/holiday), so return all of them.
+export const parseTimetableUrls = (pageHtml: string): string[] => {
+  const $ = cheerio.load(pageHtml);
+  const raw = $("#product__ajax_timetable").attr("data-timetable-url") ?? "";
+  return raw
+    .split(",")
+    .map((url) => url.trim())
+    .filter((url) => url.startsWith("https://"));
+};
+
+// Vartsala has a single daily timetable, so use the first link.
+// An empty list gives undefined, which falls back to FALLBACK_TIMETABLE_URL.
+export const pickTimetableUrl = (urls: string[]): string | undefined => urls[0];
+
+const findTimetableUrl = async (): Promise<string> => {
+  try {
+    const page = await got(VARTSALA_PAGE_URL, { timeout: 5000 });
+    return pickTimetableUrl(parseTimetableUrls(page.body)) ?? FALLBACK_TIMETABLE_URL;
+  } catch (error) {
+    console.log("timetable lookup failed, using fallback:", error);
+    return FALLBACK_TIMETABLE_URL;
+  }
+};
+
 export const getSchedule = async () => {
   try {
-    const response = await got(
-      "https://www.finferries.fi/koodiviidakko/aikataulu/vartsala-1.10.2025-alkaen.html"
-    );
+    const response = await got(await findTimetableUrl(), { timeout: 5000 });
 
     const $ = cheerio.load(response.body);
     
