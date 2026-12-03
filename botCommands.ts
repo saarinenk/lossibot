@@ -66,69 +66,75 @@ const findTimetableUrl = async (): Promise<string> => {
   }
 };
 
-export const getSchedule = async () => {
+export interface Departure {
+  time: string; // "HH:mm"
+  onOrder: boolean; // marked "*(T" in the timetable: must be ordered by phone
+}
+
+interface Schedule {
+  Vartsala: Departure[];
+  mainland: Departure[];
+}
+
+const ORDER_PHONE = "+358 40 013 8239";
+const DEPARTURES_TO_SHOW = 3;
+
+// Timetable list items look like "08:40" or "23:10 *(T" (on-order departure).
+export const parseDepartures = (items: string[]): Departure[] =>
+  items.flatMap((text) => {
+    const match = text.trim().match(/^(\d{2}:\d{2})/);
+    return match ? [{ time: match[1], onOrder: /\(T|T\)/.test(text) }] : [];
+  });
+
+// The timetable page has two lists: departures from Vartsala first, then from the mainland.
+export const getSchedule = async (): Promise<Schedule | null> => {
   try {
     const response = await got(await findTimetableUrl(), { timeout: 5000 });
-
     const $ = cheerio.load(response.body);
-    
-    // Extract Vartsala times
-    const vartsalaTimes: string[] = [];
-    $('ul').first().find('li').each((_, elem) => {
-      const text = $(elem).text().trim();
-      if (text.match(/^\d{2}:\d{2}/)) {
-        vartsalaTimes.push(text.substring(0, 5)); // Take only the time part (HH:mm)
-      }
-    });
+    const items = (list: ReturnType<typeof $>) =>
+      list.find("li").map((_, elem) => $(elem).text()).get();
 
-    // Extract mainland times
-    const mainlandTimes: string[] = [];
-    $('ul').last().find('li').each((_, elem) => {
-      const text = $(elem).text().trim();
-      if (text.match(/^\d{2}:\d{2}/)) {
-        mainlandTimes.push(text.substring(0, 5)); // Take only the time part (HH:mm)
-      }
-    });
-
-    return [vartsalaTimes, mainlandTimes];
+    return {
+      Vartsala: parseDepartures(items($("ul").first())),
+      mainland: parseDepartures(items($("ul").last())),
+    };
   } catch (error) {
     console.log("error:", error);
-    return [[], []];
+    return null;
   }
 };
 
-export const getMessage = async (ctx: Context, location: Location) => {
-  const [scheduleVartsala, scheduleMainland] = await getSchedule() || [[], []];
-  const schedule = location === "Vartsala" ? scheduleVartsala : scheduleMainland;
-  
-  if (!schedule.length) {
-    ctx.replyWithHTML(
-      "Sorry, I couldn't fetch the ferry schedule. Please try again later or check the schedule directly at <a href='https://www.finferries.fi/lauttaliikenne/lauttapaikat-ja-aikataulut/vartsala.html'>Finferries website</a>."
-    );
-    return [];
-  }
-
-  const filtered = filter(schedule);
-  
-  if (filtered.length === 0) {
-    ctx.replyWithHTML(
-      "It's getting late. The ferry stops running around 23 and continues early in the morning. If you still need a ride to the other side, call +358 40 013 8239 to order a crossing."
-    );
-    return [];
-  }
-
-  return filtered.slice(0, 3);
+// The next departures after `now` ("HH:mm"), continuing into tomorrow's
+// timetable after the last departure of the day.
+export const nextDepartures = (
+  departures: Departure[],
+  now: string,
+  count = DEPARTURES_TO_SHOW
+): Departure[] => {
+  const laterToday = departures.filter((d) => d.time > now);
+  return [...laterToday, ...departures].slice(0, count);
 };
 
-export const formatMessage = (timeArray: string[], currLocation: Location) =>
-  timeArray.reduce(
-    (acc, curr) => acc + `<b>${curr}   </b>`,
-    `Next departure times from ${currLocation}: \n`
+export const formatMessage = (departures: Departure[], location: Location): string => {
+  const lines = departures.map(
+    (d) => `<b>${d.time}</b>${d.onOrder ? " (on order)" : ""}`
   );
+  const orderNote = departures.some((d) => d.onOrder)
+    ? `\n\nOn-order departures must be ordered at least 15 minutes in advance: call ${ORDER_PHONE}.`
+    : "";
+  return `Next departures from ${location}:\n${lines.join("\n")}${orderNote}`;
+};
 
-export const filter = (arr: string[]) => {
-  const currTime = formatInTimeZone(new Date(), "Europe/Helsinki", "HH:mm");
-  return arr.filter((time) => time > currTime);
+export const getMessage = async (location: Location): Promise<string> => {
+  const schedule = await getSchedule();
+  const departures = schedule?.[location] ?? [];
+
+  if (!departures.length) {
+    return `Sorry, I couldn't fetch the ferry schedule. Please try again later or check the schedule directly at <a href='${VARTSALA_PAGE_URL}'>Finferries website</a>.`;
+  }
+
+  const now = formatInTimeZone(new Date(), "Europe/Helsinki", "HH:mm");
+  return formatMessage(nextDepartures(departures, now), location);
 };
 
 const inlineMessageKeyboard = Markup.inlineKeyboard([
@@ -164,15 +170,11 @@ export const botCommands = (bot: Telegraf<Context<Update>>) => {
       ));
   });
 
-  bot.action("Vartsala", async (ctx) => {
-    const location: Location = "Vartsala";
-    const message = await getMessage(ctx, location);
-    return await ctx.replyWithHTML(formatMessage(message, location));
-  });
+  bot.action("Vartsala", async (ctx) =>
+    ctx.replyWithHTML(await getMessage("Vartsala"))
+  );
 
-  bot.action("mainland", async (ctx) => {
-    const location: Location = "mainland";
-    const message = await getMessage(ctx, location);
-    return await ctx.replyWithHTML(formatMessage(message, location));
-  });
+  bot.action("mainland", async (ctx) =>
+    ctx.replyWithHTML(await getMessage("mainland"))
+  );
 };
