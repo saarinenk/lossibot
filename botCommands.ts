@@ -36,7 +36,7 @@ type Location = "Vartsala" | "mainland";
 export const getSchedule = async () => {
   try {
     const response = await got(
-      "https://www.finferries.fi/en/koodiviidakko/timetable/vartsala-1.7.2024-alkaen.html"
+      "https://www.finferries.fi/koodiviidakko/aikataulu/vartsala-1.10.2025-alkaen.html"
     );
 
     const $ = cheerio.load(response.body);
@@ -72,7 +72,7 @@ export const getMessage = async (ctx: Context, location: Location) => {
   
   if (!schedule.length) {
     ctx.replyWithHTML(
-      "Sorry, I couldn't fetch the ferry schedule. Please try again later or check the schedule directly at <a href='https://www.finferries.fi/en/ferry-traffic/ferries-and-schedules/vartsala.html'>Finferries website</a>."
+      "Sorry, I couldn't fetch the ferry schedule. Please try again later or check the schedule directly at <a href='https://www.finferries.fi/lauttaliikenne/lauttapaikat-ja-aikataulut/vartsala.html'>Finferries website</a>."
     );
     return [];
   }
