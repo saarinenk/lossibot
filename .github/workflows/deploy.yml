@@ -8,6 +8,9 @@ on:
 jobs:
   deploy-bot:
     runs-on: ubuntu-latest
+    permissions:
+      id-token: write # lets the job request a GitHub OIDC token for AWS
+      contents: read
     steps:
       - uses: actions/checkout@v4
       
@@ -22,12 +25,13 @@ jobs:
           unzip aws-sam-cli.zip -d sam-installation
           sudo ./sam-installation/install --update
           
+      # Only master deploys, and the role only trusts master (see infra/github-deploy-role.yaml).
       - name: Configure AWS credentials
+        if: github.ref == 'refs/heads/master'
         uses: aws-actions/configure-aws-credentials@v4
         with:
-          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY }}
-          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-          aws-region: ${{ secrets.AWS_REGION }}
+          role-to-assume: arn:aws:iam::523941437498:role/lossibot-github-deploy
+          aws-region: eu-north-1
           
       - name: Install dependencies
         run: yarn install
@@ -37,7 +41,7 @@ jobs:
         
       - name: Deploy SAM template
         if: github.ref == 'refs/heads/master'
-        run: sam deploy --region ${{ secrets.AWS_REGION }} --stack-name lossibot --resolve-s3 --capabilities CAPABILITY_IAM --no-confirm-changeset --no-fail-on-empty-changeset
+        run: sam deploy --region eu-north-1 --stack-name lossibot --resolve-s3 --capabilities CAPABILITY_IAM --no-confirm-changeset --no-fail-on-empty-changeset
         
       - name: Set webhook
         if: github.ref == 'refs/heads/master'
