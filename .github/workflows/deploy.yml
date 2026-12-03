@@ -13,7 +13,7 @@ jobs:
       
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: 'yarn'
           
       - name: Install AWS SAM CLI
@@ -32,16 +32,15 @@ jobs:
       - name: Install dependencies
         run: yarn install
         
-      - name: Build TypeScript
+      - name: Build SAM template
         run: yarn build
         
-      - name: Build SAM template
-        run: sam build
-        
       - name: Deploy SAM template
-        run: sam deploy --stack-name lossibot --resolve-s3 --capabilities CAPABILITY_IAM --no-confirm-changeset --no-fail-on-empty-changeset
+        if: github.ref == 'refs/heads/master'
+        run: sam deploy --region ${{ secrets.AWS_REGION }} --stack-name lossibot --resolve-s3 --capabilities CAPABILITY_IAM --no-confirm-changeset --no-fail-on-empty-changeset
         
       - name: Set webhook
+        if: github.ref == 'refs/heads/master'
         run: |
           API_URL=$(aws cloudformation describe-stacks --stack-name lossibot --query 'Stacks[0].Outputs[?OutputKey==`WebhookEndpoint`].OutputValue' --output text)
           curl -X POST $API_URL/setWebhook
